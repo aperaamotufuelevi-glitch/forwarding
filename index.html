@@ -1029,7 +1029,7 @@ boot().catch(e=>{console.error(e);fatal(e.message||String(e))});
      made while testing — records, test logins, the activity log from testing — and puts Settings and numbering back.
      Only the Super Admin sees it. The work is done safely on the database (test_mode_status / start_test_mode / finish_test_mode).
      Separate piece; nothing above was changed. -->
-<style>
+<style id="tmStyle">
 #tmBar{position:fixed;left:12px;bottom:12px;z-index:60;display:none;align-items:center;gap:10px;flex-wrap:wrap;max-width:calc(100vw - 24px);
   background:#fff7e6;color:#5c3b00;border:2px solid #d98e04;border-radius:12px;padding:10px 12px;box-shadow:0 6px 20px rgba(0,0,0,.18);font-size:.9rem}
 #tmBar.off{background:#fff;color:var(--ink,#16202c);border-color:var(--line,#dce2e9)}
@@ -1047,7 +1047,9 @@ boot().catch(e=>{console.error(e);fatal(e.message||String(e))});
   const NAMES={customers:'customer',products:'product',orders:'order',requests:'request',packages:'package',consolidations:'consolidation',shipments:'shipment',
     invoices:'invoice',payments:'payment',expenses:'expense',pickups:'pickup',deliveries:'delivery',notifications:'notification',logins:'test login'};
   let st=null,busy=false,who='',hidden=false;
+  {const st=document.getElementById('tmStyle');if(st)document.head.appendChild(st);}   // the page is redrawn by replacing <body>: keep the style in <head>
   const bar=document.createElement('div');bar.id='tmBar';document.body.appendChild(bar);
+  setInterval(()=>{if(!document.body.contains(bar)){document.body.appendChild(bar);paint()}},1000);   // and put the bar back after a redraw
   const sa=()=>{try{return !!(ME&&ME.kind==='staff'&&ME.role==='Super Admin'&&sb)}catch(e){return false}};
   function made(m){const k=Object.keys(m||{});return k.length?k.map(x=>m[x]+' '+(NAMES[x]||x)+(m[x]===1?'':'s')).join(', '):'nothing yet'}
   function when(t){const d=new Date(t);return isNaN(d)?'':d.toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}
@@ -1082,6 +1084,119 @@ boot().catch(e=>{console.error(e);fatal(e.message||String(e))});
   }
   setInterval(()=>{const now=sa()?((ME&&ME.uid)||''):'';if(now!==who){who=now;hidden=false;load()}},1500);   // signs in / out
   setInterval(()=>{if(sa()&&!document.hidden)load()},60000);   // "made so far" stays current
+})();
+</script>
+<!-- 🛒 SHOP-FIRST FRONT PAGE (added Dec 5, 2026, owner's request: "like Amazon"). Visitors who are not signed in land on a shop:
+     • paste a link from Amazon, Walmart, eBay or any U.S. store → "Buy For Me" request (we buy it, ship it to our U.S. warehouse, then to American Samoa)
+     • store buttons, how it works, the company's own catalog with big pictures, categories and search, contact details.
+     Sign in / Create account are buttons at the top (they open the same sign-in screens as before). Separate piece; nothing above was changed. -->
+<style id="sfStyle">
+.sf{min-height:100vh;background:#eaeded;color:#0f1111}
+.sf-top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#131921;color:#fff;padding:8px 14px}
+.sf-brand{display:flex;align-items:center;gap:8px;font-weight:800;font-size:1.05rem;white-space:nowrap}.sf-brand img{height:34px;border-radius:4px;background:#fff}
+.sf-search{flex:1 1 260px;display:flex;min-width:200px}.sf-search input{flex:1;border:0;border-radius:8px 0 0 8px;padding:10px 12px;font:inherit;min-width:0}
+.sf-search button{border:0;background:#febd69;border-radius:0 8px 8px 0;padding:0 14px;font-size:1.1rem;cursor:pointer}
+.sf-acct{display:flex;gap:8px}.sf-acct button{border:1px solid #fff6;background:transparent;color:#fff;border-radius:8px;padding:8px 12px;font:inherit;font-weight:700;cursor:pointer;white-space:nowrap}
+.sf-acct .y{background:#ffd814;color:#0f1111;border-color:#fcd200}
+.sf-cats{display:flex;gap:6px;overflow-x:auto;background:#232f3e;padding:7px 14px}.sf-cats button{background:transparent;border:1px solid transparent;color:#fff;border-radius:6px;padding:6px 10px;font:inherit;white-space:nowrap;cursor:pointer}
+.sf-cats button.on,.sf-cats button:hover{border-color:#fff}
+.sf-wrap{max-width:1200px;margin:0 auto;padding:14px}
+.sf-hero{background:linear-gradient(135deg,#1f4e79,#2b6cb0);color:#fff;border-radius:12px;padding:20px;margin-bottom:14px}
+.sf-hero h1{margin:0 0 6px;font-size:1.5rem}.sf-hero p{margin:0 0 12px;opacity:.95}
+.sf-link{display:flex;gap:8px;flex-wrap:wrap}.sf-link input{flex:1 1 280px;border:0;border-radius:8px;padding:12px;font:inherit;min-width:0}
+.sf-link button{border:0;border-radius:8px;background:#ffd814;color:#0f1111;font-weight:800;padding:12px 16px;cursor:pointer;font:inherit;font-weight:800}
+.sf-stores{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.sf-stores a{background:#ffffff22;color:#fff;border:1px solid #ffffff55;border-radius:999px;padding:6px 12px;text-decoration:none;font-weight:700;font-size:.9rem}
+.sf-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-bottom:14px}
+.sf-step{background:#fff;border-radius:10px;padding:12px}.sf-step b{display:block;margin-bottom:4px}.sf-step .n{display:inline-block;width:26px;height:26px;border-radius:50%;background:#febd69;text-align:center;line-height:26px;font-weight:800;margin-right:6px}
+.sf-h{display:flex;align-items:baseline;gap:10px;margin:18px 0 10px}.sf-h h2{margin:0;font-size:1.25rem}.sf-h span{color:#565959}
+.sf-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px}
+.sf-card{background:#fff;border-radius:10px;overflow:hidden;display:flex;flex-direction:column;cursor:pointer;transition:box-shadow .15s}.sf-card:hover{box-shadow:0 4px 14px #0002}
+.sf-img{height:190px;background:#fff center/contain no-repeat;display:flex;align-items:center;justify-content:center;color:#8a8f98;font-size:2.4rem;border-bottom:1px solid #eee}
+.sf-b{padding:10px 12px;display:flex;flex-direction:column;gap:4px;flex:1}.sf-b .nm{font-size:.95rem;line-height:1.3}.sf-b .ct{color:#565959;font-size:.8rem}
+.sf-b .pr{font-size:1.3rem;font-weight:700}.sf-b .pr sup{font-size:.7rem}
+.sf-b button{margin-top:auto;border:0;border-radius:999px;background:#ffd814;padding:8px;font:inherit;font-weight:700;cursor:pointer}
+.sf-empty{background:#fff;border-radius:10px;padding:20px;text-align:center;color:#565959}
+.sf-foot{background:#232f3e;color:#dde;margin-top:24px;padding:18px 14px;font-size:.9rem}.sf-foot .sf-wrap{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;padding:0}
+.sf-foot b{color:#fff;display:block;margin-bottom:4px}
+@media(max-width:600px){.sf-hero h1{font-size:1.25rem}.sf-img{height:150px}.sf-grid{grid-template-columns:repeat(2,1fr);gap:8px}}
+</style>
+<script>
+(function(){
+  'use strict';
+  {const st=document.getElementById('sfStyle');if(st)document.head.appendChild(st);}   // the page is redrawn by replacing <body>, so styles live in <head>
+  const STORES=[['Amazon','https://www.amazon.com'],['Walmart','https://www.walmart.com'],['eBay','https://www.ebay.com'],['Target','https://www.target.com'],['Best Buy','https://www.bestbuy.com'],['Home Depot','https://www.homedepot.com']];
+  const ICON={'Electronics':'📱','Household':'🏠','Clothing':'👕','Health & Beauty':'🧴','Tools & Hardware':'🛠️','Auto parts':'🚗','Other':'📦'};
+  const LINK_KEY='fds_pending_link';
+  const _auth=authScreen;
+  let prods=null,cat='',q='',loading=false;
+  const E=s=>esc(s==null?'':String(s));
+  const price=v=>{const n=(+v||0).toFixed(2).split('.');return `<sup>$</sup>${Number(n[0]).toLocaleString()}<sup>${n[1]}</sup>`};
+  function signIn(tab){window.__sfAuth=true;_auth(tab||'in')}
+  /* a visitor who is not signed in lands on the shop; the sign-in screens are reached from its buttons */
+  authScreen=function(tab){if(tab||window.__sfAuth||!D||!D.settings){window.__sfAuth=false;return _auth(tab||'in')}return shop()};
+  publicCatalog=function(){return shop()};
+  window.sfSignIn=signIn;
+  window.sfShop=function(){window.__sfAuth=false;shop()};
+  window.sfLink=function(){
+    const v=(document.getElementById('sfLinkIn')||{}).value||'';const u=v.trim();
+    if(!/^https?:\/\/\S+\.\S+/i.test(u)){toast('Paste the full product link, starting with https://',1);return}
+    try{sessionStorage.setItem(LINK_KEY,u)}catch(e){}
+    toast('Sign in or create an account to send your request');signIn('in');
+  };
+  window.sfBuy=function(id){try{sessionStorage.setItem('fds_pending_prod',id)}catch(e){}toast('Sign in or create an account to order');signIn('in')};
+  window.sfCat=function(c){cat=c;paint()};
+  window.sfFind=function(v){q=(v||'').trim().toLowerCase();paint()};
+  function grid(){
+    const list=(prods||[]).filter(p=>p.active!==false&&(!cat||p.category===cat)&&(!q||[p.name,p.desc,p.category,p.sku].join(' ').toLowerCase().includes(q)));
+    if(prods===null)return '<div class="sf-empty">Loading products…</div>';
+    if(!list.length)return `<div class="sf-empty">${(prods||[]).length?'No products match your search.':'Our catalog is coming soon. You can still buy from any U.S. store with the link box above.'}</div>`;
+    return `<div class="sf-grid">${list.map(p=>`<div class="sf-card" onclick="sfInfo('${E(p.id)}')"><div class="sf-img" ${p.image?`style="background-image:url('${E(p.image)}')"`:''}>${p.image?'':(ICON[p.category]||'📦')}</div>
+      <div class="sf-b"><span class="nm">${E(p.name)}</span><span class="ct">${E(p.category||'')}</span><span class="pr">${price(p.price)}</span>
+      <button type="button" onclick="event.stopPropagation();sfBuy('${E(p.id)}')">Add to cart</button></div></div>`).join('')}</div>`;
+  }
+  window.sfInfo=function(id){const p=(prods||[]).find(x=>x.id===id);if(!p)return;
+    modal(p.name,`${p.image?`<img src="${E(p.image)}" alt="" style="max-width:100%;max-height:320px;display:block;margin:auto">`:`<div style="font-size:4rem;text-align:center">${ICON[p.category]||'📦'}</div>`}
+      <p style="font-size:1.5rem;font-weight:700;margin:10px 0 4px">${money(p.price)}</p><p class="mut">${p.confirmedOn?'Price last confirmed '+fd(p.confirmedOn):'Price not yet confirmed'} · the final price is shown on your invoice before we buy anything</p>
+      <p style="white-space:pre-wrap">${E(p.desc||'')}</p>`,[{t:'Add to cart',cls:'pri',fn:()=>{sfBuy(id)}}])};
+  function paint(){const g=document.getElementById('sfGrid');if(g)g.innerHTML=grid();
+    document.querySelectorAll('.sf-cats [data-c]').forEach(b=>b.classList.toggle('on',b.dataset.c===cat))}
+  async function shop(){
+    const S=D.settings,c=S.company,us=S.us||{},as=S.as||{};
+    const cats=[...new Set((prods||[]).filter(p=>p.active!==false).map(p=>p.category).filter(Boolean))];
+    document.body.innerHTML=`<div class="sf">
+      <header class="sf-top"><div class="sf-brand">${c.logo?`<img src="${E(c.logo)}" alt="">`:'📦'}<span>${E(c.name)}</span></div>
+        <form class="sf-search" onsubmit="event.preventDefault();sfFind(this.q.value)"><input name="q" placeholder="Search our products" value="${E(q)}" oninput="sfFind(this.value)" aria-label="Search products"><button aria-label="Search">🔍</button></form>
+        <div class="sf-acct"><button type="button" onclick="sfSignIn('in')">Sign in</button><button type="button" class="y" onclick="sfSignIn('up')">Create account</button></div></header>
+      <div class="sf-cats" id="sfCats" role="navigation" aria-label="Categories"><button data-c="" class="${cat?'':'on'}" onclick="sfCat('')">All</button>${cats.map(x=>`<button data-c="${E(x)}" class="${cat===x?'on':''}" onclick="sfCat(this.dataset.c)">${ICON[x]||''} ${E(x)}</button>`).join('')}</div>
+      <div class="sf-wrap">
+        <section class="sf-hero"><h1>Shop any U.S. store. We buy it and ship it to you in American Samoa.</h1>
+          <p>Found something on Amazon, Walmart, eBay or another U.S. store? Paste the product link. We send you a full price quote; nothing is bought until you approve it.</p>
+          <div class="sf-link"><input id="sfLinkIn" type="url" inputmode="url" placeholder="Paste a product link, like https://www.amazon.com/…" aria-label="Product link"><button type="button" onclick="sfLink()">Get a price quote</button></div>
+          <div class="sf-stores">${STORES.map(([n,u])=>`<a href="${u}" target="_blank" rel="noopener">${n} ↗</a>`).join('')}</div></section>
+        <div class="sf-steps">
+          <div class="sf-step"><span class="n">1</span><b>Find it</b>Shop on Amazon or any U.S. store, or pick from our catalog below.</div>
+          <div class="sf-step"><span class="n">2</span><b>Send us the link</b>Paste the link above. We reply with a complete quote.</div>
+          <div class="sf-step"><span class="n">3</span><b>We buy and ship it</b>We buy it and it ships to our U.S. warehouse${us.city?` in ${E(us.city)}, ${E(us.state)}`:''}.</div>
+          <div class="sf-step"><span class="n">4</span><b>Pick up or delivery</b>We forward it to American Samoa for pickup${S.pricing&&+S.pricing.delivery?' or home delivery':''}.</div></div>
+        <div class="sf-h"><h2>Our catalog</h2><span>${(prods||[]).filter(p=>p.active!==false).length||''} items</span></div>
+        <div id="sfGrid">${grid()}</div>
+      </div>
+      <footer class="sf-foot"><div class="sf-wrap">
+        <div><b>${E(c.name)}</b>${c.phone?E(c.phone)+'<br>':''}${c.email?E(c.email)+'<br>':''}${E(c.csInfo||'')}</div>
+        <div><b>${E(us.name||'U.S. warehouse')}</b>${[us.line1,us.line2,[us.city,us.state].filter(Boolean).join(', ')+' '+(us.zip||'')].filter(x=>x&&x.trim()).map(E).join('<br>')}</div>
+        <div><b>${E(as.name||'American Samoa branch')}</b>${[as.line1,as.village,as.pobox,as.zip?'Pago Pago, AS '+as.zip:''].filter(Boolean).map(E).join('<br>')}${as.pickupHours?'<br>Pickup: '+E(as.pickupHours):''}</div>
+      </div></footer></div><div id="toast"></div>`;
+    if(prods===null&&!loading){loading=true;try{prods=await loadTable('products')}catch(e){prods=[]}loading=false;shop()}
+  }
+  /* if the sign-in box was already shown before this piece loaded (fast connection), switch to the shop once */
+  (function first(n){try{if(typeof ME!=='undefined'&&!ME&&D&&D.settings&&document.getElementById('ae')&&!document.getElementById('ap2')&&!window.__sfAuth&&!/type=recovery/.test(location.hash)){shop();return}}catch(e){}if(n<20)setTimeout(()=>first(n+1),250)})(0);
+  /* after signing in: a pasted link opens the "Buy For Me" request with the link filled in; a product goes into the cart */
+  setInterval(()=>{try{
+    if(!ME||ME.kind!=='customer'||!document.getElementById('main'))return;
+    const u=sessionStorage.getItem(LINK_KEY),pid=sessionStorage.getItem('fds_pending_prod');
+    if(u){sessionStorage.removeItem(LINK_KEY);editRequest(null,null,true);setTimeout(()=>{const f=document.querySelector('[name=url]');if(f){f.value=u;f.dispatchEvent(new Event('input',{bubbles:true}))}},150)}
+    else if(pid){sessionStorage.removeItem('fds_pending_prod');addCart(pid)}
+  }catch(e){}},1000);
 })();
 </script>
 </body>
