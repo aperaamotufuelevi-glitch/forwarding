@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Forwarding &amp; Distribution System</title>
+<title>Shop &amp; Ship to American Samoa</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js"></script>
 <style>
@@ -84,223 +84,7 @@ textarea.code{width:100%;height:260px;font:12px ui-monospace,Menlo,Consolas,mono
 <div id="toast"></div>
 
 <script type="text/plain" id="setup-sql">
--- =====================================================================
--- Forwarding & Distribution System - database setup for Supabase
--- Paste into Supabase > SQL Editor > New query, then click Run.
--- Safe to run more than once (it only adds what is missing).
--- =====================================================================
-create extension if not exists pgcrypto;
-
-create table if not exists public.profiles(
-  id uuid primary key references auth.users on delete cascade,
-  kind text not null default 'none',          -- none | customer | staff | pending | disabled
-  role text, name text, email text, customer_id text,
-  created_at timestamptz not null default now());
-
-create table if not exists public.app_settings(
-  id int primary key default 1, data jsonb not null default '{}'::jsonb,
-  ver int not null default 1, updated_at timestamptz not null default now(), updated_by uuid);
-insert into public.app_settings(id) values (1) on conflict do nothing;
-
-create table if not exists public.counters(key text primary key, prefix text not null, next bigint not null, pad int not null default 0);
-insert into public.counters(key,prefix,next,pad) values
- ('customer','AS',100001,0),('package','PKG-',1,6),('request','REQ-',1,5),('quote','QUO-',1,5),
- ('invoice','INV-',1,6),('payment','RCP-',1,6),('refund','RFD-',1,5),('consolidation','CON-',1,5),
- ('shipment','SHP-',1,5),('pickup','PU-',1,6),('delivery','DLV-',1,5),('expense','EXP-',1,5),
- ('order','ORD-',1,5),('product','SKU-',1,5),('notification','NTF-',1,6)
-on conflict (key) do nothing;
-
-create table if not exists public.audit_log(
-  id bigserial primary key, at timestamptz not null default now(),
-  by_uid uuid, by_name text, role text, action text, ref text, detail text);
-
--- ---------- helper functions ----------
-create or replace function public.touch() returns trigger language plpgsql as $$
-begin new.ver := coalesce(old.ver,0)+1; new.updated_at := now(); new.updated_by := auth.uid(); return new; end $$;
-
-create or replace function public.is_staff() returns boolean language sql stable security definer set search_path=public as $$
-  select exists(select 1 from profiles where id=auth.uid() and kind='staff') $$;
-create or replace function public.has_role(r text[]) returns boolean language sql stable security definer set search_path=public as $$
-  select exists(select 1 from profiles where id=auth.uid() and kind='staff' and (role='Super Admin' or role = any(r))) $$;
-create or replace function public.my_cust() returns text language sql stable security definer set search_path=public as $$
-  select customer_id from profiles where id=auth.uid() and kind='customer' $$;
-create or replace function public.staff_exists() returns boolean language sql stable security definer set search_path=public as $$
-  select exists(select 1 from profiles where kind='staff' and role='Super Admin') $$;
-create or replace function public.staff_directory() returns table(id uuid, name text, role text) language sql stable security definer set search_path=public as $$
-  select p.id, p.name, p.role from profiles p where p.kind='staff' and public.is_staff() order by p.name $$;
-
--- ---------- record tables ----------
-do $$ declare t text; begin
-foreach t in array array['customers','products','orders','requests','packages','consolidations','shipments','invoices','payments','expenses','pickups','deliveries','notifications'] loop
-  execute format('create table if not exists public.%I(id text primary key, cust_id text, data jsonb not null default ''{}''::jsonb, ver int not null default 1, created_at timestamptz not null default now(), updated_at timestamptz not null default now(), updated_by uuid)', t);
-  execute format('create index if not exists %I on public.%I(cust_id)', t||'_cust_idx', t);
-  execute format('alter table public.%I enable row level security', t);
-  execute format('drop trigger if exists z_touch on public.%I', t);
-  execute format('create trigger z_touch before update on public.%I for each row execute function public.touch()', t);
-  execute format('drop policy if exists staff_read on public.%I', t);
-  if t <> 'expenses' then execute format('create policy staff_read on public.%I for select using (public.is_staff())', t); end if;
-  execute format('drop policy if exists admin_delete on public.%I', t);
-  execute format('create policy admin_delete on public.%I for delete using (public.has_role(array[]::text[]))', t);
-  execute format('drop policy if exists staff_write on public.%I', t);
-  execute format('drop policy if exists staff_update on public.%I', t);
-  if t not in ('payments','expenses') then
-    execute format('create policy staff_write on public.%I for insert with check (public.is_staff())', t);
-    execute format('create policy staff_update on public.%I for update using (public.is_staff()) with check (public.is_staff())', t);
-  end if;
-  execute format('drop policy if exists own_read on public.%I', t);
-  if t in ('customers','orders','requests','packages','invoices','payments','pickups','deliveries') then
-    execute format('create policy own_read on public.%I for select using (cust_id is not null and cust_id = public.my_cust())', t);
-  end if;
-end loop; end $$;
-
--- payments: Finance, Branch, Customer Service and Drivers record payments; only Finance records refunds / edits
-drop policy if exists pay_insert on public.payments;
-create policy pay_insert on public.payments for insert with check (
-  public.has_role(array['Finance Officer','American Samoa Branch Manager','Customer Service','Delivery Driver'])
-  and (data->>'type' = 'payment' or public.has_role(array['Finance Officer'])));
-drop policy if exists pay_update on public.payments;
-create policy pay_update on public.payments for update using (public.has_role(array['Finance Officer'])) with check (public.has_role(array['Finance Officer']));
-
--- expenses
-drop policy if exists exp_read on public.expenses;
-create policy exp_read on public.expenses for select using (public.has_role(array['Finance Officer','U.S. Purchasing Agent','U.S. Warehouse Manager','American Samoa Branch Manager']));
-drop policy if exists exp_insert on public.expenses;
-create policy exp_insert on public.expenses for insert with check (public.has_role(array['Finance Officer','U.S. Purchasing Agent','U.S. Warehouse Manager','American Samoa Branch Manager']));
-drop policy if exists exp_update on public.expenses;
-create policy exp_update on public.expenses for update using (public.has_role(array['Finance Officer'])) with check (public.has_role(array['Finance Officer']));
-
--- public catalog
-drop policy if exists public_read on public.products;
-create policy public_read on public.products for select using (coalesce((data->>'active')::boolean, true));
-
--- what customers may create or change themselves
-drop policy if exists cust_insert on public.requests;
-create policy cust_insert on public.requests for insert with check (cust_id = public.my_cust() and data->>'status' = 'Submitted');
-drop policy if exists cust_update on public.requests;
-create policy cust_update on public.requests for update using (cust_id = public.my_cust()) with check (cust_id = public.my_cust());
-drop policy if exists cust_insert on public.orders;
-create policy cust_insert on public.orders for insert with check (cust_id = public.my_cust() and data->>'status' = 'Placed');
-drop policy if exists cust_insert on public.packages;
-create policy cust_insert on public.packages for insert with check (cust_id = public.my_cust() and (data->>'status')::int between 1 and 3);
-drop policy if exists cust_insert on public.deliveries;
-create policy cust_insert on public.deliveries for insert with check (cust_id = public.my_cust() and data->>'status' = 'Requested');
-drop policy if exists cust_update on public.customers;
-create policy cust_update on public.customers for update using (cust_id = public.my_cust()) with check (cust_id = public.my_cust());
-
-create or replace function public.guard_cust() returns trigger language plpgsql security definer set search_path=public as $$
-begin
-  if public.is_staff() then return new; end if;
-  if tg_table_name = 'customers' then
-    if new.id <> old.id or new.cust_id is distinct from old.cust_id or (new.data->>'fid') is distinct from (old.data->>'fid') then
-      raise exception 'Not allowed'; end if;
-    new.data := jsonb_set(jsonb_set(new.data,'{phoneVerified}',coalesce(old.data->'phoneVerified','false'::jsonb)),'{emailVerified}',coalesce(old.data->'emailVerified','false'::jsonb));
-  elsif tg_table_name = 'requests' then
-    if not ((old.data->>'status'='Quoted' and new.data->>'status' in ('Approved','Declined'))
-         or (old.data->>'status'='Submitted' and new.data->>'status'='Cancelled')) then
-      raise exception 'This request can no longer be changed online'; end if;
-    if (new.data - 'status' - 'approval' - 'history') <> (old.data - 'status' - 'approval' - 'history') then
-      raise exception 'Not allowed'; end if;
-  end if;
-  return new;
-end $$;
-drop trigger if exists a_guard on public.customers;
-create trigger a_guard before update on public.customers for each row execute function public.guard_cust();
-drop trigger if exists a_guard on public.requests;
-create trigger a_guard before update on public.requests for each row execute function public.guard_cust();
-
--- settings, counters, profiles, audit
-alter table public.app_settings enable row level security;
-drop trigger if exists z_touch on public.app_settings;
-create trigger z_touch before update on public.app_settings for each row execute function public.touch();
-drop policy if exists read_all on public.app_settings;
-create policy read_all on public.app_settings for select using (true);
-drop policy if exists admin_update on public.app_settings;
-create policy admin_update on public.app_settings for update using (public.has_role(array[]::text[])) with check (public.has_role(array[]::text[]));
-
-alter table public.counters enable row level security;
-drop policy if exists admin_all on public.counters;
-create policy admin_all on public.counters for all using (public.has_role(array[]::text[])) with check (public.has_role(array[]::text[]));
-
-alter table public.profiles enable row level security;
-drop policy if exists own_or_admin on public.profiles;
-create policy own_or_admin on public.profiles for select using (id = auth.uid() or public.has_role(array[]::text[]));
-drop policy if exists admin_update on public.profiles;
-create policy admin_update on public.profiles for update using (public.has_role(array[]::text[])) with check (public.has_role(array[]::text[]));
-
-alter table public.audit_log enable row level security;
-drop policy if exists self_insert on public.audit_log;
-create policy self_insert on public.audit_log for insert with check (by_uid = auth.uid());
-drop policy if exists admin_read on public.audit_log;
-create policy admin_read on public.audit_log for select using (public.has_role(array[]::text[]));
-
--- ---------- account functions ----------
-create or replace function public.next_no(k text) returns text language plpgsql security definer set search_path=public as $$
-declare r public.counters; n text; begin
-  if not public.is_staff() and (public.my_cust() is null or k not in ('package','request','order','delivery')) then raise exception 'Not allowed'; end if;
-  update public.counters set next = next + 1 where key = k returning * into r;
-  if not found then raise exception 'Unknown number series %', k; end if;
-  n := (r.next - 1)::text;
-  return r.prefix || case when length(n) >= r.pad then n else lpad(n, r.pad, '0') end;
-end $$;
-
-create or replace function public.register_customer(d jsonb) returns text language plpgsql security definer set search_path=public as $$
-declare cid text; f text; em text; begin
-  if auth.uid() is null then raise exception 'Sign in first'; end if;
-  if exists(select 1 from profiles where id=auth.uid() and kind in ('staff','customer','pending')) then raise exception 'This login already has an account'; end if;
-  select email into em from auth.users where id=auth.uid();
-  update counters set next = next + 1 where key='customer' returning prefix || (next-1)::text into f;
-  cid := 'C' || replace(gen_random_uuid()::text,'-','');
-  insert into customers(id,cust_id,data) values (cid, cid,
-    (d - 'phoneVerified' - 'emailVerified' - 'fid' - 'id') || jsonb_build_object('id',cid,'fid',f,'created',now(),'emailVerified',true,'selfRegistered',true,'loginEmail',em));
-  insert into profiles(id,kind,name,email,customer_id) values (auth.uid(),'customer',d->>'name',em,cid)
-    on conflict (id) do update set kind='customer', name=excluded.name, email=excluded.email, customer_id=excluded.customer_id;
-  insert into audit_log(by_uid,by_name,role,action,ref) values (auth.uid(), d->>'name','Customer','Customer self-registered', f);
-  return f;
-end $$;
-
-create or replace function public.link_customer(p_fid text, p_phone text) returns text language plpgsql security definer set search_path=public as $$
-declare c record; em text; digits text := regexp_replace(coalesce(p_phone,''),'[^0-9]','','g'); begin
-  if auth.uid() is null then raise exception 'Sign in first'; end if;
-  if exists(select 1 from profiles where id=auth.uid() and kind in ('staff','customer','pending')) then raise exception 'This login already has an account'; end if;
-  if length(digits) < 7 then raise exception 'Enter the full phone number on file'; end if;
-  select * into c from customers where upper(data->>'fid') = upper(trim(p_fid))
-     and regexp_replace(coalesce(data->>'phone',''),'[^0-9]','','g') = digits;
-  if not found then raise exception 'No match. Check your forwarding ID and the phone number on file, or contact our office.'; end if;
-  if exists(select 1 from profiles where customer_id = c.id) then raise exception 'This customer ID is already linked to another login. Contact our office.'; end if;
-  select email into em from auth.users where id=auth.uid();
-  insert into profiles(id,kind,name,email,customer_id) values (auth.uid(),'customer',c.data->>'name',em,c.id)
-    on conflict (id) do update set kind='customer', name=excluded.name, email=excluded.email, customer_id=excluded.customer_id;
-  insert into audit_log(by_uid,by_name,role,action,ref) values (auth.uid(), c.data->>'name','Customer','Customer linked online login', c.data->>'fid');
-  return c.data->>'fid';
-end $$;
-
-create or replace function public.request_staff(p_name text) returns void language plpgsql security definer set search_path=public as $$
-declare em text; begin
-  if auth.uid() is null then raise exception 'Sign in first'; end if;
-  if exists(select 1 from profiles where id=auth.uid() and kind in ('staff','customer')) then raise exception 'This login already has an account'; end if;
-  select email into em from auth.users where id=auth.uid();
-  insert into profiles(id,kind,name,email) values (auth.uid(),'pending',p_name,em)
-    on conflict (id) do update set kind='pending', name=excluded.name;
-end $$;
-
-create or replace function public.claim_super_admin(p_name text) returns void language plpgsql security definer set search_path=public as $$
-declare em text; begin
-  if auth.uid() is null then raise exception 'Sign in first'; end if;
-  if public.staff_exists() then raise exception 'A Super Admin already exists'; end if;
-  select email into em from auth.users where id=auth.uid();
-  insert into profiles(id,kind,role,name,email) values (auth.uid(),'staff','Super Admin',p_name,em)
-    on conflict (id) do update set kind='staff', role='Super Admin', name=excluded.name;
-  insert into audit_log(by_uid,by_name,role,action) values (auth.uid(), p_name,'Super Admin','Initial Super Admin account created');
-end $$;
-
--- ---------- private file storage (package photos, delivery photos) ----------
-insert into storage.buckets(id,name,public) values ('files','files',false) on conflict (id) do nothing;
-drop policy if exists "fds staff read" on storage.objects;
-create policy "fds staff read" on storage.objects for select to authenticated using (bucket_id='files' and public.is_staff());
-drop policy if exists "fds staff insert" on storage.objects;
-create policy "fds staff insert" on storage.objects for insert to authenticated with check (bucket_id='files' and public.is_staff());
-drop policy if exists "fds admin delete" on storage.objects;
-create policy "fds admin delete" on storage.objects for delete to authenticated using (bucket_id='files' and public.has_role(array[]::text[]));
+-- (customer website: the database setup script is kept only in the company system)
 </script>
 
 <script>
@@ -509,7 +293,7 @@ async function boot(){const cfg=getCfg();if(!cfg)return setupScreen();if(!window
 function authScreen(tab='in'){const t=(k,l)=>`<button class="${tab===k?'on':''}" onclick="authScreen('${k}')">${l}</button>`;
  let body='';
  if(tab==='in')body=`<div class="grid"><label class="fl full"><span>Email</span><input id="ae" type="email" autocomplete="email"></label><label class="fl full"><span>Password</span><input id="ap" type="password" autocomplete="current-password"></label></div><div class="row"><button class="btn pri" onclick="doSignIn()">Sign in</button></div>`;
- if(tab==='up')body=`<p class="hint">Create a login for yourself. After confirming your email you can register as a customer, link an existing customer ID, or request employee access.</p><div class="grid"><label class="fl full"><span>Email</span><input id="ae" type="email" autocomplete="email"></label><label class="fl full"><span>Password (at least 8 characters)</span><input id="ap" type="password" autocomplete="new-password"></label><label class="fl full"><span>Confirm password</span><input id="ap2" type="password" autocomplete="new-password"></label></div><div class="row"><button class="btn pri" onclick="doSignUp()">Create login</button></div>`;
+ if(tab==='up')body=`<p class="hint">Create a login for yourself. After confirming your email you can register as a customer or link an existing customer ID.</p><div class="grid"><label class="fl full"><span>Email</span><input id="ae" type="email" autocomplete="email"></label><label class="fl full"><span>Password (at least 8 characters)</span><input id="ap" type="password" autocomplete="new-password"></label><label class="fl full"><span>Confirm password</span><input id="ap2" type="password" autocomplete="new-password"></label></div><div class="row"><button class="btn pri" onclick="doSignUp()">Create login</button></div>`;
  if(tab==='fp')body=`<div class="grid"><label class="fl full"><span>Email</span><input id="ae" type="email" autocomplete="email"></label></div><div class="row"><button class="btn pri" onclick="doReset()">Send reset link</button></div>`;
  screen(`${brandHead()}<div class="tabs">${t('in','Sign in')}${t('up','Create account')}${t('fp','Forgot password')}</div>${body}<hr style="border:0;border-top:1px solid var(--line);margin:18px 0"><button class="btn ghost" onclick="publicCatalog()">Browse our catalog</button>`)}
 const redirect=()=>location.href.split('#')[0];
@@ -1023,68 +807,8 @@ function cInv(id){const i=inv(id);if(!i)return;const t=invT(i);modal('Invoice '+
 VIEWS.c_profile=function(){const c=me();const F=custFields(true);main(`<div class="bar"><h2>Profile</h2></div><div class="card"><p class="mut">Forwarding ID: <b>${esc(c.fid)}</b></p><div id="pf">${formHTML(F,c)}</div><div class="row"><button class="btn pri" id="ps">Save changes</button><button class="btn" onclick="changePw()">Change password</button><button class="btn" onclick="mfaSetup()">Two-step verification</button></div></div>`);
  $('#ps').onclick=async()=>{const o=readForm($('#pf'),F);if(!o)return;const prev={...c};Object.assign(c,o);try{await put('customers',c);audit('Customer updated own profile',c.fid);toast('Saved');render()}catch(e){Object.assign(c,prev);toast(e.message,1)}}};
 
-boot().catch(e=>{console.error(e);fatal(e.message||String(e))});
-</script>
-<!-- 🧪 TEST MODE (added Dec 5, 2026, owner's request): test company information goes in, and ONE button removes everything
-     made while testing — records, test logins, the activity log from testing — and puts Settings and numbering back.
-     Only the Super Admin sees it. The work is done safely on the database (test_mode_status / start_test_mode / finish_test_mode).
-     Separate piece; nothing above was changed. -->
-<style id="tmStyle">
-#tmBar{position:fixed;left:12px;bottom:12px;z-index:60;display:none;align-items:center;gap:10px;flex-wrap:wrap;max-width:calc(100vw - 24px);
-  background:#fff7e6;color:#5c3b00;border:2px solid #d98e04;border-radius:12px;padding:10px 12px;box-shadow:0 6px 20px rgba(0,0,0,.18);font-size:.9rem}
-#tmBar.off{background:#fff;color:var(--ink,#16202c);border-color:var(--line,#dce2e9)}
-#tmBar b{white-space:nowrap}
-#tmBar .tmMade{color:#7a5200}
-#tmBar button{border:0;border-radius:9px;padding:9px 13px;font:inherit;font-weight:700;cursor:pointer}
-#tmBar .tmGo{background:#c53030;color:#fff}
-#tmBar .tmStart{background:#1f4e79;color:#fff}
-#tmBar .tmHide{background:transparent;color:inherit;padding:6px 8px;font-weight:400}
-@media print{#tmBar{display:none!important}}
-</style>
-<script>
-(function(){
-  'use strict';
-  const NAMES={customers:'customer',products:'product',orders:'order',requests:'request',packages:'package',consolidations:'consolidation',shipments:'shipment',
-    invoices:'invoice',payments:'payment',expenses:'expense',pickups:'pickup',deliveries:'delivery',notifications:'notification',logins:'test login'};
-  let st=null,busy=false,who='',hidden=false;
-  {const st=document.getElementById('tmStyle');if(st)document.head.appendChild(st);}   // the page is redrawn by replacing <body>: keep the style in <head>
-  const bar=document.createElement('div');bar.id='tmBar';document.body.appendChild(bar);
-  setInterval(()=>{if(!document.body.contains(bar)){document.body.appendChild(bar);paint()}},1000);   // and put the bar back after a redraw
-  const sa=()=>{try{return !!(ME&&ME.kind==='staff'&&ME.role==='Super Admin'&&sb)}catch(e){return false}};
-  function made(m){const k=Object.keys(m||{});return k.length?k.map(x=>m[x]+' '+(NAMES[x]||x)+(m[x]===1?'':'s')).join(', '):'nothing yet'}
-  function when(t){const d=new Date(t);return isNaN(d)?'':d.toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}
-  function paint(){
-    if(!sa()||!st||!st.allowed||hidden){bar.style.display='none';return}
-    bar.style.display='flex';
-    if(st.on){bar.className='';
-      bar.innerHTML='<b>🧪 TEST MODE is on</b><span class="tmMade">since '+when(st.started_at)+' · made so far: '+made(st.made)+'</span>'+
-        '<button class="tmGo" type="button" id="tmGo">🧹 Remove all test data</button><button class="tmHide" type="button" id="tmHide" title="Hide until reload">✕</button>';
-    }else{bar.className='off';
-      bar.innerHTML='<span>Want to try things without keeping them?</span><button class="tmStart" type="button" id="tmStart">🧪 Start test mode</button><button class="tmHide" type="button" id="tmHide" title="Hide until reload">✕</button>';
-    }
-    const g=document.getElementById('tmGo'),s=document.getElementById('tmStart'),h=document.getElementById('tmHide');
-    if(g)g.onclick=finish;if(s)s.onclick=start;if(h)h.onclick=()=>{hidden=true;paint()};
-  }
-  async function load(){
-    if(!sa()){st=null;paint();return}
-    try{const {data,error}=await sb.rpc('test_mode_status');if(error)throw error;st=data}catch(e){st=null}
-    paint();
-  }
-  async function start(){
-    if(busy||!confirm('Start test mode?\n\nTest company information (marked TEST) goes into Settings. Anything you add from now on can be removed later with one button.'))return;
-    busy=true;try{const {error}=await sb.rpc('start_test_mode');if(error)throw error;location.reload()}catch(e){alert(e.message||String(e))}finally{busy=false}
-  }
-  async function finish(){
-    if(busy)return;
-    if(!confirm('Remove ALL test data?\n\nThis removes everything made while testing ('+made(st&&st.made)+'), any test logins, and the activity log from testing, and puts Settings and numbering back to how they were before testing.\n\nYour own Super Admin login and anything made before testing stay.\n\nThis cannot be undone.'))return;
-    busy=true;const b=document.getElementById('tmGo');if(b){b.disabled=true;b.textContent='Removing…'}
-    try{const {data,error}=await sb.rpc('finish_test_mode');if(error)throw error;
-      alert('✅ All test data removed: '+made(data&&data.removed)+'.\nSettings are back to how they were before testing.');location.reload()}
-    catch(e){alert(e.message||String(e));if(b){b.disabled=false;b.textContent='🧹 Remove all test data'}}finally{busy=false}
-  }
-  setInterval(()=>{const now=sa()?((ME&&ME.uid)||''):'';if(now!==who){who=now;hidden=false;load()}},1500);   // signs in / out
-  setInterval(()=>{if(sa()&&!document.hidden)load()},60000);   // "made so far" stays current
-})();
+/* (Dec 6, 2026) start-up moved to the very end of the page, so the add-ons below are ready before the first screen is chosen */
+window.__fdsBoot=()=>boot().catch(e=>{console.error(e);fatal(e.message||String(e))});
 </script>
 <!-- 🛒 SHOP-FIRST FRONT PAGE (added Dec 5, 2026, owner's request: "like Amazon"). Visitors who are not signed in land on a shop:
      • paste a link from Amazon, Walmart, eBay or any U.S. store → "Buy For Me" request (we buy it, ship it to our U.S. warehouse, then to American Samoa)
@@ -1199,5 +923,36 @@ boot().catch(e=>{console.error(e);fatal(e.message||String(e))});
   }catch(e){}},1000);
 })();
 </script>
+<!-- 🌐 CUSTOMER WEBSITE ONLY (owner's request, Dec 6, 2026): this public website is for customers. It is a different website from the
+     company system: staff and Super Admin logins are signed out here and sent to the company system; the employee and
+     Super Admin choices are not offered here. -->
+<script>
+(function(){
+  'use strict';
+  const _al=afterLogin,_ob=onboardScreen;
+  afterLogin=async function(){
+    try{
+      const {data:{user}}=await sb.auth.getUser();
+      if(user){
+        const {data:prof}=await sb.from('profiles').select('kind').eq('id',user.id).maybeSingle();
+        if(prof&&['staff','pending'].includes(prof.kind)){
+          await sb.auth.signOut();ME=null;
+          screen(`${brandHead()}<h3>This is the customer website</h3><p>Company staff sign in on the company system, not here. You have been signed out of this website.</p><div class="row"><button class="btn pri" onclick="sfShop()">Back to the shop</button></div>`);
+          return;
+        }
+      }
+    }catch(e){}
+    return _al.apply(this,arguments);
+  };
+  onboardScreen=async function(mode){
+    if(mode==='staff'||mode==='admin')mode=undefined;   // not offered on the customer website
+    const r=await _ob(mode);
+    if(!mode)document.querySelectorAll('.authbox button').forEach(b=>{const t=b.getAttribute('onclick')||'';if(/onboardScreen\('(staff|admin)'\)/.test(t))b.remove()});
+    return r;
+  };
+  setInterval(()=>{try{if(D&&D.settings&&D.settings.company&&D.settings.company.name&&document.title!==D.settings.company.name)document.title=D.settings.company.name}catch(e){}},1000);
+})();
+</script>
+<script>/* (Dec 6, 2026) start the system now that every add-on is loaded */window.__fdsBoot&&window.__fdsBoot();</script>
 </body>
 </html>

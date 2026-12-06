@@ -1,5 +1,6 @@
-# Forwarding & Distribution System
+# Customer website
 
-Customer and staff address: https://aperaamotufuelevi-glitch.github.io/forwarding/
+Public customer website: https://aperaamotufuelevi-glitch.github.io/forwarding/
 
-One single HTML file (index.html), backed by Supabase. The copy in My Cloud Hub (apps/Forwarding-Distribution-System.html) is kept identical.
+Shop, Buy For Me requests and the customer account area only. Staff and Super Admin logins are signed out here.
+The company system is a different website, kept private in My Cloud Hub. Both use the same Supabase database.
