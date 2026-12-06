@@ -953,6 +953,66 @@ window.__fdsBoot=()=>boot().catch(e=>{console.error(e);fatal(e.message||String(e
   setInterval(()=>{try{if(D&&D.settings&&D.settings.company&&D.settings.company.name&&document.title!==D.settings.company.name)document.title=D.settings.company.name}catch(e){}},1000);
 })();
 </script>
+<!-- 🛍️ CUSTOMER SIGN-IN LOOK (owner's request, Dec 6, 2026): on the customer website, the sign-in, create-account, forgot-password,
+     check-email, new-password and account-setup screens use the shop's own look (black top bar, yellow buttons, light gray page),
+     so they never look like the company system's sign-in. Only the look changes; every button does the same thing as before. -->
+<style id="sfaStyle">
+body.sfa{background:#eaeded;color:#0f1111}
+.sfa-top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;background:#131921;color:#fff;padding:10px 14px}
+.sfa-top .nm{font-weight:800;font-size:1.05rem;display:flex;align-items:center;gap:8px;cursor:pointer}.sfa-top .nm img{height:32px;border-radius:4px;background:#fff}
+.sfa-top .sp{flex:1}.sfa-top button{border:1px solid #fff6;background:transparent;color:#fff;border-radius:8px;padding:8px 12px;font:inherit;font-weight:700;cursor:pointer}
+.sfa-strip{height:6px;background:linear-gradient(90deg,#febd69,#ffd814)}
+.sfa .center{min-height:calc(100vh - 60px);align-items:flex-start;padding:28px 14px}
+.sfa .authbox{border:1px solid #d5d9d9;border-radius:10px;box-shadow:none;padding:24px 22px;max-width:400px}
+.sfa .authbox.wide{max-width:860px}
+.sfa .authbox h2{font-size:1.6rem;font-weight:500;text-align:left!important;margin:0 0 4px}
+.sfa .authbox h3{font-weight:500;font-size:1.35rem}
+.sfa .authbox .logo-lg{display:none}
+.sfa .authbox>p.mut:first-of-type{text-align:left!important;color:#565959}
+.sfa .tabs{display:flex;gap:0;border-bottom:1px solid #d5d9d9;margin:10px 0 16px}
+.sfa .tabs button{flex:1;background:none;border:0;border-bottom:3px solid transparent;border-radius:0;padding:10px 4px;font:inherit;font-weight:700;color:#565959;cursor:pointer}
+.sfa .tabs button.on{border-bottom-color:#febd69;color:#0f1111;background:none}
+.sfa .fl span{font-weight:700;font-size:.9rem;color:#0f1111}
+.sfa .authbox input,.sfa .authbox select,.sfa .authbox textarea{border:1px solid #888c8c;border-radius:4px;box-shadow:0 1px 0 #0000000d inset}
+.sfa .authbox input:focus,.sfa .authbox select:focus,.sfa .authbox textarea:focus{outline:none;border-color:#e77600;box-shadow:0 0 3px 2px #e4791180}
+.sfa .btn{border-radius:999px;border:1px solid #d5d9d9;background:#fff;color:#0f1111;font-weight:700}
+.sfa .btn.pri,.sfa .btn.ok{background:#ffd814;border-color:#fcd200;color:#0f1111}.sfa .btn.pri:hover,.sfa .btn.ok:hover{background:#f7ca00}
+.sfa .btn.ghost{border:0;background:none;color:#007185;text-decoration:underline}
+.sfa .authbox .row .btn.pri{width:100%;padding:11px}
+.sfa .hint{padding:10px 12px;background:#f0f8ff;border:1px solid #c9e2f5;border-radius:6px;color:#0f1111}
+.sfa .authbox hr{display:none}
+.sfa .authbox>h2,.sfa .authbox>h2+p.mut{display:none}
+.sfa .authbox>.tabs:first-of-type{margin-top:0}
+.sfa .authbox button[onclick="publicCatalog()"]{display:none}
+@media(max-width:600px){.sfa-top .bk{font-size:0}.sfa-top .bk::after{content:"← Shop";font-size:.95rem;white-space:nowrap}}
+.sfa-help{max-width:400px;margin:14px auto 0;text-align:center;color:#565959;font-size:.85rem}
+.sfa-foot{background:#232f3e;color:#dde;text-align:center;padding:14px;font-size:.85rem;margin-top:30px}
+</style>
+<script>
+(function(){
+  'use strict';
+  {const st=document.getElementById('sfaStyle');if(st)document.head.appendChild(st);}
+  const _screen=screen;
+  screen=function(html,wide){
+    const r=_screen.apply(this,arguments);
+    try{
+      const c=(D&&D.settings&&D.settings.company)||{};const nm=esc(c.name||'Shop & Ship');
+      document.body.classList.add('sfa');
+      const top=document.createElement('div');
+      top.innerHTML=`<div class="sfa-top"><span class="nm" onclick="sfShop()">${c.logo?`<img src="${c.logo}" alt="">`:'🛍️'} ${nm}</span><span class="sp"></span><button class="bk" onclick="sfShop()">← Back to shop</button></div><div class="sfa-strip"></div>`;
+      document.body.prepend(...top.children);
+      const ctr=document.querySelector('body>.center');
+      if(ctr){const h=document.createElement('div');h.className='sfa-help';h.textContent='Shop U.S. stores and we ship to American Samoa. Your account shows your orders, packages and invoices.';ctr.firstElementChild.after(h);ctr.style.flexDirection='column';ctr.style.alignItems='center';ctr.style.justifyContent='flex-start'}
+      const f=document.createElement('div');f.className='sfa-foot';f.textContent='© '+new Date().getFullYear()+' '+(c.name||'');document.body.insertBefore(f,document.getElementById('toast'));
+    }catch(e){}
+    return r;
+  };
+  /* the signed-in account area and the shop draw their own pages; take the sign-in look off when they do */
+  const _shell=shell;shell=function(){document.body.classList.remove('sfa');return _shell.apply(this,arguments)};
+  new MutationObserver(()=>{if(document.querySelector('.sf')||document.getElementById('main'))document.body.classList.remove('sfa')}).observe(document.body,{childList:true});
+})();
+</script>
+
 <script>/* (Dec 6, 2026) start the system now that every add-on is loaded */window.__fdsBoot&&window.__fdsBoot();</script>
 </body>
 </html>
